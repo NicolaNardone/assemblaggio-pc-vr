@@ -653,16 +653,78 @@ const controllers = [0, 1].map(i => {
   const c = renderer.xr.getController(i);
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(), V(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0x9fdcff })); line.scale.z = 1.5; c.add(line); c.userData.line = line;
   const grip = renderer.xr.getControllerGrip(i); c.userData.grip = grip;
-  const gm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.1, 10), M.plastic); gm.rotation.x = Math.PI / 2 - 0.4; gm.position.z = 0.03; grip.add(gm); scene.add(grip);
+  scene.add(grip);
   const hand = renderer.xr.getHand(i); hand.add(handFactory.createHandModel(hand, 'spheres')); scene.add(hand);
-  c.addEventListener('connected', e => { c.userData.src = e.data; gm.visible = !e.data.hand; });
-  c.addEventListener('disconnected', () => { c.userData.src = null; });
+  c.addEventListener('connected', e => { c.userData.src = e.data; setPad(c, e.data.hand ? null : e.data.handedness); });
+  c.addEventListener('disconnected', () => { c.userData.src = null; setPad(c, null); });
   c.addEventListener('selectstart', () => vrPress(c, 'trigger'));
   c.addEventListener('selectend', () => vrRelease(c, 'trigger'));
   c.addEventListener('squeezestart', () => vrPress(c, 'grip'));
   c.addEventListener('squeezeend', () => vrRelease(c, 'grip'));
   scene.add(c); return c;
 });
+/* ---- controller Meta Quest 2 disegnati qui (nessun modello scaricato): i tasti da usare si illuminano ---- */
+const padMat = {
+  body: new THREE.MeshStandardMaterial({ color: 0xe9ebee, roughness: 0.55 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x2a2e35, roughness: 0.6 }),
+  key: new THREE.MeshStandardMaterial({ color: 0x3b414b, roughness: 0.4 }),
+  hl: new THREE.MeshBasicMaterial({ color: 0xffc94c }),
+};
+const keyTex = {};
+function keyLabel(ch) {
+  if (!keyTex[ch]) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const d = cv.getContext('2d'); d.font = '700 46px system-ui'; d.textAlign = 'center'; d.textBaseline = 'middle'; d.lineWidth = 8; d.strokeStyle = '#111'; d.strokeText(ch, 32, 35); d.fillStyle = '#fff'; d.fillText(ch, 32, 35); keyTex[ch] = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }); }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.008, 0.008), keyTex[ch]); m.rotation.x = -Math.PI / 2; return m;
+}
+function buildPad(side) {
+  // coordinate dello spazio del raggio: -z = dove punti, +y = in alto; la faccia col pollice è vicino all'origine
+  const g = new THREE.Group(), keys = {}, s = side === 'left' ? 1 : -1;
+  const add = (parent, geo, mat, x, y, z, rx = 0, key) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); if (key) { keys[key] = m; m.userData.mat = mat; } return m; };
+  add(g, new THREE.CylinderGeometry(0.017, 0.014, 0.1, 16), padMat.body, 0, -0.048, 0.068, -0.6435);                       // manico
+  add(g, new THREE.TorusGeometry(0.04, 0.0055, 8, 36), padMat.body, -s * 0.004, 0.014, -0.014, -0.35);                      // anello
+  add(g, new THREE.BoxGeometry(0.012, 0.009, 0.022), padMat.key, 0, -0.021, 0.012, 0.55, 'trigger');                       // grilletto (sotto, dito indice)
+  add(g, new THREE.BoxGeometry(0.011, 0.038, 0.012), padMat.key, s * 0.006, -0.058, 0.055, -0.6435, 'grip');                // impugnatura (davanti al manico, dito medio)
+  // faccia col pollice, inclinata verso chi la guarda
+  const face = new THREE.Group(); face.position.set(0, -0.004, 0.035); face.rotation.x = 0.35; g.add(face);
+  add(face, new THREE.CylinderGeometry(0.025, 0.027, 0.018, 24), padMat.body, 0, 0, 0);
+  add(face, new THREE.CylinderGeometry(0.022, 0.022, 0.002, 24), padMat.dark, 0, 0.0095, 0);
+  add(face, new THREE.CylinderGeometry(0.0075, 0.0085, 0.008, 16), padMat.key, s * 0.009, 0.013, -0.003, 0, 'stick');       // levetta
+  const [lo, hi] = side === 'left' ? ['X', 'Y'] : ['A', 'B'];
+  for (const [k, x, z] of [[lo, -s * 0.010, 0.010], [hi, -s * 0.012, -0.005]]) {
+    add(face, new THREE.CylinderGeometry(0.005, 0.005, 0.004, 14), padMat.key, x, 0.0115, z, 0, k);
+    const l = keyLabel(k); l.position.set(x, 0.0152, z); l.renderOrder = 2; face.add(l);
+  }
+  g.userData.keys = keys; g.userData.side = side; return g;
+}
+function setPad(c, side) {
+  if (c.userData.pad) { c.remove(c.userData.pad); c.userData.pad = null; }
+  if (side) { c.userData.pad = buildPad(side); c.add(c.userData.pad); }
+}
+// quali tasti accendere: quelli dell'esercizio, oppure quelli utili in quel momento
+function litKeys(c) {
+  const src = c.userData.src; if (!src) return [];
+  const left = src.handedness === 'left';
+  if (tut.active) {
+    const hl = tut.steps[tut.i].hl || [], out = [];
+    for (const k of hl) {
+      if (k === 'trigger' || k === 'grip') out.push(k);
+      if (k === (left ? 'X' : 'A')) out.push(k); if (k === (left ? 'Y' : 'B')) out.push(k);
+      if (k === (left ? 'stickL' : 'stickR')) out.push('stick');
+    }
+    if (tut.holding(c) && hl.includes(left ? 'X' : 'A')) return [left ? 'X' : 'A'];
+    return out;
+  }
+  if (S.toolHand === c) return c.userData.engaged ? ['trigger'] : [];
+  if (c.userData.held?.kind === 'part' && c.userData.held.p.rotN > 1) return [left ? 'X' : 'A'];
+  return [];
+}
+function updatePads(now) {
+  const glow = 0.55 + 0.45 * Math.sin(now * 6); padMat.hl.color.setRGB(1, 0.6 + 0.19 * glow, 0.12 + 0.18 * glow);
+  for (const c of controllers) {
+    const pad = c.userData.pad; if (!pad) continue;
+    const lit = litKeys(c);
+    for (const [k, m] of Object.entries(pad.userData.keys)) { const on = lit.includes(k); m.material = on ? padMat.hl : m.userData.mat; m.scale.setScalar(on ? 1.25 : 1); }
+  }
+}
 function haptic(c, v, ms) { try { c?.userData.src?.gamepad?.hapticActuators?.[0]?.pulse(v, ms); } catch (e) { /* non tutti i controller vibrano */ } }
 const cPos = V(), cDir = V(), tmpM = new THREE.Matrix4();
 function castFrom(c, menuOnly = false) {
@@ -797,7 +859,7 @@ function vrTick(dt) {
   menu.children.forEach(m => m.scale.setScalar(m === hov ? 1.08 : 1));
   tut.tick(dt, controllers, clock.elapsedTime);
   vrPanel.visible = !tut.active;
-  updateHandTips();
+  updateHandTips(); updatePads(clock.elapsedTime);
   paintVRPanel();
 }
 function vrScrewdriver(c, dt) {
@@ -854,7 +916,7 @@ renderer.xr.addEventListener('sessionend', () => { if (tut.active) tut.stop(fals
 // collaudo senza visore: la telecamera fa da testa e i controller si muovono a mano
 window.pcApp.fakeVR = on => {
   S.fakeVR = on; vrUI.visible = on; controls.enabled = !on; $('#ui').classList.toggle('vr', on); placed = false; anchorName = 'main';
-  controllers.forEach((c, i) => { c.visible = on; c.userData.src = on ? { handedness: i ? 'right' : 'left', gamepad: { axes: [0, 0, 0, 0], buttons: [0, 1, 2, 3, 4, 5].map(() => ({ pressed: false })), hapticActuators: [] } } : null; });
+  controllers.forEach((c, i) => { c.visible = on; c.userData.src = on ? { handedness: i ? 'right' : 'left', gamepad: { axes: [0, 0, 0, 0], buttons: [0, 1, 2, 3, 4, 5].map(() => ({ pressed: false })), hapticActuators: [] } } : null; setPad(c, on ? (i ? 'right' : 'left') : null); });
   if (!on) { if (tut.active) tut.stop(false, false); stage.position.set(0, 0, 0); stage.rotation.y = 0; handTips.forEach(t => t.m.visible = false); }
 };
 window.pcApp.vr = { controllers, press: vrPress, release: vrRelease, tut, headPose, menu, stage };
