@@ -44,6 +44,9 @@
   #quiz { left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(720px, 94vw); padding: 24px; z-index: 4; }
   #quiz .q { font-size: 24px; font-weight: 700; margin: 0 40px 16px 0; } #quiz .a { display: grid; gap: 10px; } #quiz .a button { text-align: left; font-size: 19px; padding: 14px; }
   #quiz button.right { background: #1f7a4a; border-color: var(--ok); } #quiz button.wrong { background: #7a2525; border-color: var(--err); } #quiz .fb { margin-top: 12px; font-size: 19px; min-height: 1.4em; }
+  #vrBig { left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(620px, 92vw); padding: 26px; z-index: 6; text-align: center; }
+  #vrBig #vrGo { font-size: 32px; padding: 22px 34px; width: 100%; border-radius: 18px; } #vrBig p { font-size: 20px; line-height: 1.4; color: #dfe6ef; margin: 16px 0; }
+  #btnVR { font-size: 20px; padding: 12px 22px; }
   #ui.vr .panel:not(#top) { display: none; }
   @media (max-height: 820px) { #step, #card { top: 72px; padding: 12px 14px; } #stepTitle { font-size: 23px; } #stepBody, #cardBody p { font-size: 16px; } #msg { font-size: 15px; } button { font-size: 15px; padding: 8px 12px; } #top { padding: 6px 10px; } #top h1 { font-size: 18px; } #views { bottom: 8px; padding: 6px; } }
   @media (max-width: 1100px) { #step { width: 330px; } #card { width: 300px; } #stepTitle { font-size: 24px; } }
@@ -106,6 +109,7 @@
     </div>
   </div>
   <div id="times" class="panel" hidden><button id="timesClose">✕</button><h2 style="margin-top:0">Quanto tempo serve per leggere un dato?</h2><div id="timesBody"></div></div>
+  <div id="vrBig" class="panel" hidden><button id="vrGo" class="primary">🥽 Entra nella realtà virtuale</button><p>Il laboratorio ti circonda a 360°: prendi i pezzi con i controller (grilletto) o con le mani.</p><button id="vrNo">Resta in modalità schermo</button></div>
   <div id="quiz" class="panel" hidden><button id="quizClose">✕</button><div class="q"></div><div class="a"></div><div class="fb"></div></div>
 </div>
 <div id="tip" hidden></div>

@@ -721,8 +721,13 @@ function vrScrewdriver(c, dt) {
   }
 }
 let xrOK = false;
-navigator.xr?.isSessionSupported('immersive-vr').then(ok => { xrOK = ok; $('#btnVR').hidden = !ok; }).catch(() => {});
-$('#btnVR').onclick = async () => { const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] }); renderer.xr.setFoveation(1); await renderer.xr.setSession(session); };
+navigator.xr?.isSessionSupported('immersive-vr').then(ok => { xrOK = ok; $('#btnVR').hidden = !ok; $('#vrBig').hidden = !ok; }).catch(() => {});
+async function enterVR() {
+  $('#vrBig').hidden = true;
+  try { const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] }); renderer.xr.setFoveation(1); await renderer.xr.setSession(session); }
+  catch (e) { setMsg('Non riesco ad avviare la realtà virtuale (' + (e.message || e.name) + '). Riprova con il pulsante "Entra in VR" in alto.', 'err'); }
+}
+$('#btnVR').onclick = enterVR; $('#vrGo').onclick = enterVR; $('#vrNo').onclick = () => { $('#vrBig').hidden = true; };
 let placed = false;
 function placeStage() {
   const head = V(); renderer.xr.getCamera().getWorldPosition(head); if (head.y < 0.3) return false;
