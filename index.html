@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Assemblaggio PC — laboratorio 3D e VR</title>
+<style>
+  :root { --bg: rgba(12,19,31,.88); --line: rgba(255,255,255,.14); --acc: #4cc2ff; --ok: #3ddc84; --err: #ff6b6b; --hint: #ffc94c; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1c2633; font-family: system-ui, "Segoe UI", Arial, sans-serif; color: #eef2f7; }
+  #app canvas { display: block; touch-action: none; }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: #1d2a40; color: #fff; border-radius: 12px; padding: 10px 16px; font-size: 17px; font-weight: 600; }
+  button:hover:not(:disabled) { background: #26385a; } button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: #2a7fd4; border-color: #5aa8f0; } button.on { background: #2a7fd4; }
+  .panel { position: absolute; background: var(--bg); border: 1px solid var(--line); border-radius: 18px; backdrop-filter: blur(6px); }
+  #top { left: 16px; right: 16px; top: 12px; display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+  #top h1 { font-size: 21px; margin: 0 8px 0 4px; white-space: nowrap; }
+  #bar { flex: 1; height: 12px; background: #26344a; border-radius: 8px; overflow: hidden; min-width: 80px; } #bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2a7fd4, #3ddc84); transition: width .4s; }
+  #step { left: 16px; top: 82px; width: 400px; padding: 18px 20px; max-height: calc(100% - 170px); overflow: auto; }
+  #stepNum { color: var(--acc); font-weight: 700; font-size: 16px; text-transform: uppercase; letter-spacing: .04em; }
+  #stepTitle { font-size: 29px; margin: 6px 0 10px; line-height: 1.15; }
+  #stepBody { font-size: 19px; line-height: 1.45; color: #d6deea; margin: 0 0 12px; }
+  #msg { font-size: 18px; line-height: 1.4; padding: 12px 14px; border-radius: 12px; margin-bottom: 12px; background: rgba(76,194,255,.12); border-left: 6px solid var(--acc); }
+  #msg.ok { background: rgba(61,220,132,.13); border-color: var(--ok); } #msg.err { background: rgba(255,107,107,.15); border-color: var(--err); } #msg.hint { background: rgba(255,201,76,.13); border-color: var(--hint); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .row.small button { font-size: 14px; padding: 7px 11px; }
+  #card { right: 16px; top: 82px; width: 380px; padding: 16px 18px; max-height: calc(100% - 170px); overflow: auto; }
+  #card h2 { font-size: 22px; margin: 0 30px 10px 0; line-height: 1.2; }
+  #cardClose { position: absolute; right: 10px; top: 10px; padding: 4px 11px; }
+  #cardTabs { display: flex; gap: 6px; margin-bottom: 10px; } #cardTabs button { flex: 1; font-size: 14px; padding: 8px 6px; }
+  #cardBody p { font-size: 18px; line-height: 1.45; margin: 0; color: #dfe6ef; }
+  #cardBody table { border-collapse: collapse; width: 100%; font-size: 15px; } #cardBody th { text-align: left; color: #9fb0c6; font-weight: 600; padding: 6px 8px 6px 0; vertical-align: top; width: 42%; } #cardBody td { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  #views { left: 50%; transform: translateX(-50%); bottom: 14px; padding: 8px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  #views span { align-self: center; color: #9fb0c6; font-size: 15px; padding: 0 4px; }
+  #tip { position: fixed; pointer-events: none; background: #0d1522; border: 1px solid var(--line); padding: 6px 10px; border-radius: 8px; font-size: 15px; z-index: 5; }
+  #simPanel { left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(1100px, 96vw); max-height: 94vh; overflow: auto; padding: 16px 20px; z-index: 3; }
+  #simPanel h2 { margin: 0 40px 8px 0; font-size: 24px; } #simText { font-size: 18px; line-height: 1.45; color: #dfe6ef; min-height: 3em; margin: 6px 0 10px; }
+  #simCanvasBox canvas { width: 100%; height: auto; border-radius: 12px; display: block; }
+  #simClose, #timesClose, #quizClose { position: absolute; right: 12px; top: 12px; padding: 4px 12px; }
+  #times { left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(1000px, 96vw); max-height: 92vh; overflow: auto; padding: 18px 22px; z-index: 4; }
+  #times table { width: 100%; border-collapse: collapse; font-size: 16px; } #times th { text-align: left; color: #9fb0c6; padding: 6px; } #times td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+  #times .num { white-space: nowrap; font-weight: 700; } .lbar { background: #26344a; height: 16px; border-radius: 8px; overflow: hidden; width: 220px; } .lbar i { display: block; height: 100%; background: linear-gradient(90deg, #3ddc84, #ffc94c, #ff6b6b); }
+  #times p { font-size: 17px; } #times .small, small { color: #9fb0c6; font-size: 14px; }
+  #quiz { left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(720px, 94vw); padding: 24px; z-index: 4; }
+  #quiz .q { font-size: 24px; font-weight: 700; margin: 0 40px 16px 0; } #quiz .a { display: grid; gap: 10px; } #quiz .a button { text-align: left; font-size: 19px; padding: 14px; }
+  #quiz button.right { background: #1f7a4a; border-color: var(--ok); } #quiz button.wrong { background: #7a2525; border-color: var(--err); } #quiz .fb { margin-top: 12px; font-size: 19px; min-height: 1.4em; }
+  #ui.vr .panel:not(#top) { display: none; }
+  @media (max-height: 820px) { #step, #card { top: 72px; padding: 12px 14px; } #stepTitle { font-size: 23px; } #stepBody, #cardBody p { font-size: 16px; } #msg { font-size: 15px; } button { font-size: 15px; padding: 8px 12px; } #top { padding: 6px 10px; } #top h1 { font-size: 18px; } #views { bottom: 8px; padding: 6px; } }
+  @media (max-width: 1100px) { #step { width: 330px; } #card { width: 300px; } #stepTitle { font-size: 24px; } }
+  @media (max-width: 900px) { #step { width: 280px; } #card { top: auto; bottom: 70px; width: 290px; max-height: 42%; } #top h1 { font-size: 16px; } #top { gap: 6px; } #views span { display: none; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div id="ui">
+  <div id="top" class="panel">
+    <h1>🖥️ Assemblaggio PC</h1>
+    <div id="bar"><i></i></div>
+    <button id="btnQuiz">Quiz</button>
+    <button id="btnAll" title="Monta tutto subito (per il docente)">Monta tutto (prof)</button>
+    <button id="btnReset">Ricomincia</button>
+    <button id="btnVR" class="primary" hidden>Entra in VR</button>
+  </div>
+  <div id="step" class="panel">
+    <div id="stepNum"></div>
+    <h2 id="stepTitle"></h2>
+    <p id="stepBody"></p>
+    <div id="msg" hidden></div>
+    <div class="row">
+      <button id="btnNext" class="primary">Avanti ▶</button>
+      <button id="btnSim" class="primary" hidden>Carica programma ▶</button>
+      <button id="btnRotate" title="Tasto R">⟳ Ruota pezzo</button>
+      <button id="btnHint">💡 Suggerimento</button>
+    </div>
+    <div class="row small">
+      <button id="btnTool">Prendi il cacciavite</button>
+      <button id="btnScrewMode"></button>
+      <button id="btnAuto" title="Esegue questo passo al posto dello studente">Fai tu questo passo</button>
+    </div>
+  </div>
+  <div id="card" class="panel" hidden>
+    <button id="cardClose">✕</button>
+    <h2 id="cardName"></h2>
+    <div id="cardTabs"><button data-tab="simple">In parole semplici</button><button data-tab="tech">Più tecnico</button><button data-tab="specs">Dati tecnici</button></div>
+    <div id="cardBody"></div>
+  </div>
+  <div id="views" class="panel">
+    <span>Vista:</span>
+    <button data-view="overview">Banco</button><button data-view="board">Scheda madre</button><button data-view="socket">Socket CPU</button><button data-view="lower">Parte bassa</button><button data-view="rear">Retro</button>
+  </div>
+  <div id="simPanel" class="panel" hidden>
+    <button id="simClose">✕</button>
+    <h2 id="simTitle"></h2>
+    <div id="simCanvasBox"></div>
+    <p id="simText"></p>
+    <div class="row">
+      <button id="simPrev">◀ Indietro</button><button id="simNext" class="primary">Avanti ▶</button><button id="simAuto">▶ Auto</button>
+      <span style="align-self:center;color:#9fb0c6;margin-left:8px">Carica da:</span><button id="diskNvme">SSD NVMe</button><button id="diskHdd">Hard disk</button>
+      <button id="simTimes">⏱ Tempi</button><button id="simRestart">↺ Ricarica programma</button>
+    </div>
+  </div>
+  <div id="times" class="panel" hidden><button id="timesClose">✕</button><h2 style="margin-top:0">Quanto tempo serve per leggere un dato?</h2><div id="timesBody"></div></div>
+  <div id="quiz" class="panel" hidden><button id="quizClose">✕</button><div class="q"></div><div class="a"></div><div class="fb"></div></div>
+</div>
+<div id="tip" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
