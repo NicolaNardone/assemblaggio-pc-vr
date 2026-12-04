@@ -5,6 +5,7 @@ import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
 import * as MD from './models.js';
 import { PARTS, STEP_TEXT, QUIZ } from './data.js';
 import { createSim } from './sim.js';
+import { createTutorial } from './tutorial.js';
 
 const { MM, TABLE, CASE_POS, MB, ATX_HOLES, L, slotV } = MD;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -215,7 +216,8 @@ const VIEWS = {
 };
 
 /* ================= stato ================= */
-const S = { step: 0, fastScrews: true, help: false, held: null, tool: null, toolHeld: null, card: null, cardTab: 'simple', msg: null, msgTone: '', autoView: true, booted: false, vrTurn: 0, lever: false };
+const S = { step: 0, fastScrews: true, help: false, held: null, tool: null, toolHeld: null, card: null, cardTab: 'simple', msg: null, msgTone: '', autoView: true, booted: false, vrTurn: 0, vrH: 0, fakeVR: false, lever: false };
+const isVR = () => renderer.xr.isPresenting || S.fakeVR;
 window.pcApp = { S, parts, CABLES, STEPS, get screws() { return screws; } };
 const cur = () => STEPS[S.step];
 
@@ -429,6 +431,7 @@ function hint() {
   if (st.type === 'covers') CS.covers.slice(1, 3).forEach(c => c.material = M.ghost);
   if (st.type === 'cable' || st.type === 'paste') enterStep();
   const tips = { cpu: 'Il triangolino della CPU va in basso a sinistra, come quello stampato sul socket.', ram: 'Slot A2 e B2: il 2° e il 4° partendo dalla CPU (quelli grigi). Tacca allineata al dentino.', standoff: 'I fori giusti sono quelli verdi: corrispondono ai 9 fori della scheda ATX.', screws: 'Prendi il cacciavite, poi tieni premuto sulla vite e gira in tondo in senso orario (o usa la rotellina).', cable: 'Trascina il connettore fino alla sagoma luminosa.', power: 'Il pulsante è sopra il case, in alto a destra.' };
+  if (isVR()) Object.assign(tips, { screws: 'Prendi il cacciavite, porta la punta sulla vite (l\'anello diventa verde), poi tieni premuto il grilletto o gira il polso.', cable: 'Prendi lo spinotto con il grilletto e portalo sulla sagoma luminosa.', power: 'Il pulsante è sopra il case, in alto a destra: puntalo e premi il grilletto.' });
   setMsg(tips[st.id] || tips[st.type] || 'Segui la sagoma luminosa.', 'hint');
 }
 function rotateHeld() { const p = S.held; if (!p || p.rotN < 2) return; p.rot = (p.rot + 1) % p.rotN; renderUI(); }
@@ -588,7 +591,7 @@ function wrap(ctx, text, maxW) { const out = []; for (const para of String(text)
 let vrDirty = true;
 function drawVRPanel() { vrDirty = true; }
 function paintVRPanel() {
-  if (!renderer.xr.isPresenting || !vrDirty) return; vrDirty = false;
+  if (!isVR() || !vrDirty) return; vrDirty = false;
   const ctx = panelCanvas.getContext('2d'); ctx.clearRect(0, 0, 1024, 700);
   ctx.fillStyle = 'rgba(14,22,36,0.95)'; ctx.beginPath(); ctx.roundRect(0, 0, 1024, 700, 36); ctx.fill();
   if (sim.active && sim.diagram) { ctx.drawImage(sim.diagram, 12, 12, 1000, 586); ctx.fillStyle = '#fff'; ctx.font = '600 30px system-ui'; wrap(ctx, sim.caption(), 980).slice(0, 3).forEach((l, i) => ctx.fillText(l, 22, 632 + i * 32)); panelTex.needsUpdate = true; return; }
@@ -601,7 +604,7 @@ function paintVRPanel() {
   if (S.card && PARTS[S.card] && y < 520) { const d = PARTS[S.card]; y += 14; ctx.fillStyle = '#ffc94c'; ctx.font = '700 30px system-ui'; ctx.fillText(d.name, 44, y); y += 40; ctx.fillStyle = '#c7d1de'; ctx.font = '400 28px system-ui'; for (const l of wrap(ctx, S.cardTab === 'tech' ? d.tech : d.simple, 940).slice(0, Math.floor((680 - y) / 34))) { ctx.fillText(l, 44, y); y += 34; } }
   ctx.textBaseline = 'alphabetic'; panelTex.needsUpdate = true;
 }
-const menu = new THREE.Group(); menu.position.set(-0.05, TABLE + 0.17, 0.47); menu.rotation.x = -0.9; vrUI.add(menu);
+const menu = new THREE.Group(); menu.rotation.order = 'YXZ'; vrUI.add(menu);
 function vrButton(label, id, color) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 160; const ctx = c.getContext('2d');
   ctx.fillStyle = color || '#1d2a40'; ctx.beginPath(); ctx.roundRect(4, 4, 504, 152, 36); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 4; ctx.stroke();
@@ -613,19 +616,33 @@ function vrButton(label, id, color) {
 let menuKey = '';
 function buildVRMenu() {
   const simOn = sim.active;
-  const list = simOn ? [['Avanti ▶', 'simNext', '#2a7fd4'], ['Auto', 'simAuto'], [sim.disk === 'nvme' ? 'Disco: SSD' : 'Disco: HDD', 'simDisk'], ['Tempi', 'simTimes'], ['Quiz', 'quiz'], ['Esci VR', 'vrexit', '#7c5cff']]
-    : [['Ruota pezzo', 'rotate', '#2a7fd4'], ['Suggerimento', 'hint'], ['Avanti', 'next'], ['Fai tu (prof)', 'auto'], ['Gira il banco', 'turn'], ['Semplice / Tecnico', 'tab'], ['Viti ' + (S.fastScrews ? 'rapide' : 'lente'), 'screwmode'], ['Esci VR', 'vrexit', '#7c5cff']];
+  const moveRows = [['▲ Avvicinati', 'fwd'], ['▼ Allontanati', 'back'], ['↺ Girati', 'turnL'], ['Girati ↻', 'turnR'], ['Banco su', 'up'], ['Banco giù', 'down'], ['Ricentra', 'recenter', '#23756a'], [tut.active ? 'Fine allenamento' : 'Allenamento', 'tutorial', '#8a6d1f']];
+  const list = simOn ? [['Avanti ▶', 'simNext', '#2a7fd4'], ['Auto', 'simAuto'], [sim.disk === 'nvme' ? 'Disco: SSD' : 'Disco: HDD', 'simDisk'], ['Tempi', 'simTimes'], ['Quiz', 'quiz'], ['Esci VR', 'vrexit', '#7c5cff'], ...moveRows]
+    : [['Ruota pezzo', 'rotate', '#2a7fd4'], ['Suggerimento', 'hint'], ['Avanti', 'next'], ['Fai tu (prof)', 'auto'], ['Gira il banco', 'turn'], ['Semplice / Tecnico', 'tab'], ['Viti ' + (S.fastScrews ? 'rapide' : 'lente'), 'screwmode'], ['Esci VR', 'vrexit', '#7c5cff'], ...moveRows];
   const key = JSON.stringify(list); if (key === menuKey) return; menuKey = key;
   for (const m of [...menu.children]) { m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); menu.remove(m); }
   const cols = 4; list.forEach(([label, id, color], i) => { const m = vrButton(label, id, color); m.position.set(((i % cols) - (cols - 1) / 2) * 0.13, -Math.floor(i / cols) * 0.045, 0); menu.add(m); });
 }
 function vrAction(a) {
-  if (a === 'vrexit') return renderer.xr.getSession()?.end();
+  if (a === 'vrexit') { if (S.fakeVR) return; return renderer.xr.getSession()?.end(); }
+  if (a.startsWith('tut:')) return tut.button(a.slice(4));
+  // movimento (anche per chi usa le mani al posto dei controller)
+  if (a === 'fwd' || a === 'back') { const d = a === 'fwd' ? 0.25 : -0.25; moveUser(d, 0); tut.event('move', d); return; }
+  if (a === 'turnL' || a === 'turnR') return turnUser(a === 'turnR' ? 1 : -1);
+  if (a === 'up' || a === 'down') { setHeight(S.vrH + (a === 'up' ? 0.05 : -0.05)); tut.event('height'); return; }
+  if (a === 'recenter') return recenter();
+  if (a === 'tutorial') { if (tut.active) tut.stop(false); else tut.start(); return; }
+  if (tut.active) {
+    if (tut.steps[tut.i].id === 'menu') return tut.event('menu', a);
+    if (a === 'hint') return tut.hint();
+    if (a === 'rotate') { const c = controllers.find(c => tut.holding(c)); tut.rotate(c || null); return; }
+    return tut.say('Questo pulsante serve durante il montaggio. Finisci l\'allenamento o premi «Salta allenamento».');
+  }
   if (a === 'rotate') { const c = controllers.find(c => c.userData.held); if (c) rotateHeld(); else setMsg('Prendi prima un pezzo, poi premi Ruota (o il tasto A/X).', 'hint'); return; }
   if (a === 'hint') return hint();
   if (a === 'next') return cur().type === 'info' ? nextStep() : setMsg('Completa il passo per andare avanti (o "Fai tu").', 'hint');
   if (a === 'auto') return autoStep();
-  if (a === 'turn') { S.vrTurn = S.vrTurn ? 0 : Math.PI; placeStage(); return; }
+  if (a === 'turn') { S.vrTurn = S.vrTurn ? 0 : Math.PI; placed = false; placeStage(); return; }
   if (a === 'tab') { S.cardTab = S.cardTab === 'tech' ? 'simple' : 'tech'; renderCard(); drawVRPanel(); return; }
   if (a === 'screwmode') { S.fastScrews = !S.fastScrews; screws.forEach(placeScrew); renderUI(); return; }
   if (a === 'quiz') return startQuiz();
@@ -635,21 +652,24 @@ const handFactory = new XRHandModelFactory();
 const controllers = [0, 1].map(i => {
   const c = renderer.xr.getController(i);
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(), V(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0x9fdcff })); line.scale.z = 1.5; c.add(line); c.userData.line = line;
-  const grip = renderer.xr.getControllerGrip(i);
+  const grip = renderer.xr.getControllerGrip(i); c.userData.grip = grip;
   const gm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.1, 10), M.plastic); gm.rotation.x = Math.PI / 2 - 0.4; gm.position.z = 0.03; grip.add(gm); scene.add(grip);
   const hand = renderer.xr.getHand(i); hand.add(handFactory.createHandModel(hand, 'spheres')); scene.add(hand);
   c.addEventListener('connected', e => { c.userData.src = e.data; gm.visible = !e.data.hand; });
+  c.addEventListener('disconnected', () => { c.userData.src = null; });
   c.addEventListener('selectstart', () => vrPress(c, 'trigger'));
   c.addEventListener('selectend', () => vrRelease(c, 'trigger'));
   c.addEventListener('squeezestart', () => vrPress(c, 'grip'));
   c.addEventListener('squeezeend', () => vrRelease(c, 'grip'));
   scene.add(c); return c;
 });
+function haptic(c, v, ms) { try { c?.userData.src?.gamepad?.hapticActuators?.[0]?.pulse(v, ms); } catch (e) { /* non tutti i controller vibrano */ } }
 const cPos = V(), cDir = V(), tmpM = new THREE.Matrix4();
-function castFrom(c) {
+function castFrom(c, menuOnly = false) {
   tmpM.identity().extractRotation(c.matrixWorld); cPos.setFromMatrixPosition(c.matrixWorld); cDir.set(0, 0, -1).applyMatrix4(tmpM);
   ray.ray.origin.copy(cPos); ray.ray.direction.copy(cDir);
   const b = ray.intersectObjects(menu.children, false)[0]; if (b) return { kind: 'button', button: b.object, d: b.distance };
+  if (menuOnly) return null;
   const hs = ray.intersectObjects(pickRoots(), true); const h = firstHit(hs); if (h) h.d = ray.ray.origin.distanceTo(h.point); return h;
 }
 function holdPoint(c) { cPos.setFromMatrixPosition(c.matrixWorld); tmpM.identity().extractRotation(c.matrixWorld); cDir.set(0, 0, -1).applyMatrix4(tmpM); return stage.worldToLocal(cPos.clone().addScaledVector(cDir, 0.06)); }
@@ -660,38 +680,114 @@ function nearestGrab(c) {
   return best;
 }
 function vrPress(c, btn) {
+  if (tut.active) {
+    // vince quello che il raggio tocca per primo: un pulsante del menu o un oggetto del banco di prova
+    const mh = btn === 'trigger' && !tut.holding(c) ? castFrom(c, true) : null, th = mh ? tut.cast(c) : null;
+    if (mh && (!th || mh.d <= th.d)) { haptic(c, 0.3, 30); vrAction(mh.button.userData.action); return; }
+    tut.press(c, btn); return;
+  }
   if (c.userData.held) return;
   // cacciavite in mano: il grilletto gira la vite agganciata
   if (S.toolHand === c) { if (btn === 'trigger') c.userData.turning = true; return; }
   let h = btn === 'grip' ? nearestGrab(c) : null;
   if (!h) h = castFrom(c);
   if (!h) return;
-  if (h.kind === 'button') return vrAction(h.button.userData.action);
+  if (h.kind === 'button') { haptic(c, 0.3, 30); return vrAction(h.button.userData.action); }
   if (h.kind === 'part') {
     const p = h.part;
-    if (p.id === 'driver') { S.tool = 'driver'; S.toolHand = c; p.state = 'held'; p.anim = null; showCard('screwdriver'); renderUI(); return; }
-    if (!tryGrab(p)) return; showCard(p.info);
+    if (p.id === 'driver') { S.tool = 'driver'; S.toolHand = c; p.state = 'held'; p.anim = null; showCard('screwdriver'); haptic(c, 0.4, 40); renderUI(); return; }
+    if (!tryGrab(p)) { haptic(c, 0.8, 150); return; } showCard(p.info); haptic(c, 0.4, 40);
     c.userData.held = { kind: 'part', p, fly: 0 }; S.held = p; p.state = 'held'; p.anim = null; renderUI(); return;
   }
-  if (h.kind === 'cable') { const cb = h.cable; if (cur().type !== 'cable' || cur().cable !== cb.id || cb.connected) { showCard(cb.info); return; } c.userData.held = { kind: 'cable', cb }; return; }
+  if (h.kind === 'cable') { const cb = h.cable; if (cur().type !== 'cable' || cur().cable !== cb.id || cb.connected) { showCard(cb.info); return; } c.userData.held = { kind: 'cable', cb }; haptic(c, 0.4, 40); return; }
   if (h.kind === 'screw') { setMsg('Prendi il cacciavite (grilletto o impugnatura sul cacciavite), poi appoggia la punta sulla vite.', 'hint'); return; }
   click(h);
 }
 function vrRelease(c, btn) {
+  if (tut.active && tut.release(c, btn)) return;
   if (S.toolHand === c) { if (btn === 'trigger') c.userData.turning = false; if (btn === 'grip' && !c.userData.engaged) { S.tool = null; S.toolHand = null; sendHome(parts.driver); renderUI(); } return; }
   const h = c.userData.held; if (!h) return; c.userData.held = null;
   if (h.kind === 'part') { S.held = h.p; releaseHeld(); }
   else dropCable(h.cb);
 }
-let lastRoll = null, stickLatch = [false, false];
+/* ---- muoversi nel laboratorio: si sposta il mondo (stage), non la persona ---- */
+function headPose() {
+  const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  const p = V(), q = new THREE.Quaternion(); cam.getWorldPosition(p); cam.getWorldQuaternion(q);
+  const f = V(0, 0, -1).applyQuaternion(q); return { p, yaw: Math.atan2(-f.x, -f.z) };
+}
+function moveUser(fwd, side) {   // metri in avanti e a destra rispetto a dove guardi
+  const { yaw } = headPose(); const f = V(-Math.sin(yaw), 0, -Math.cos(yaw)), r = V(Math.cos(yaw), 0, -Math.sin(yaw));
+  stage.position.addScaledVector(f, -fwd).addScaledVector(r, -side);
+}
+function turnUser(s) {           // scatto di 30°: s = +1 a destra, -1 a sinistra
+  const { p } = headPose(); const a = s * Math.PI / 6; const o = stage.position.clone().sub(p).applyAxisAngle(AX.y, a);
+  stage.position.set(p.x + o.x, stage.position.y, p.z + o.z); stage.rotation.y += a; tut.event('turn', s);
+}
+function setHeight(h) { S.vrH = Math.max(-0.5, Math.min(0.35, h)); stage.position.y = S.vrH; }
+function recenter() { placed = false; placeStage(); tut.event('recenter'); }
+const padPrev = [{}, {}];
+function vrInput(c, i, dt) {
+  const src = c.userData.src, gp = src?.gamepad; if (!gp || src.hand) return;
+  const pv = padPrev[i], ax = gp.axes[2] ?? 0, ay = gp.axes[3] ?? 0;
+  const ab = !!gp.buttons[4]?.pressed, by = !!gp.buttons[5]?.pressed;
+  // A / X: ruota il pezzo che tieni
+  if (ab && !pv.ab) { if (tut.active) tut.rotate(c); else if (c.userData.held?.kind === 'part') { rotateHeld(); haptic(c, 0.3, 30); } }
+  // B / Y: il banco torna davanti a te
+  if (by && !pv.by) { recenter(); haptic(c, 0.4, 50); }
+  if (src.handedness === 'left') {
+    // levetta sinistra: avanti / indietro / di lato
+    const fx = Math.abs(ax) > 0.2 ? ax : 0, fy = Math.abs(ay) > 0.2 ? ay : 0;
+    if (fx || fy) { const sp = 0.7 * dt; moveUser(-fy * sp, fx * sp); if (fy) tut.event('move', -fy * sp); }
+  } else {
+    // levetta destra: girarsi a scatti (destra/sinistra) e altezza del banco (su/giù)
+    if (Math.abs(ax) > 0.7 && !pv.snap) { pv.snap = true; turnUser(Math.sign(ax)); haptic(c, 0.2, 20); } else if (Math.abs(ax) < 0.3) pv.snap = false;
+    if (Math.abs(ay) > 0.3 && Math.abs(ax) < 0.5) { setHeight(S.vrH - ay * 0.3 * dt); tut.event('height'); }
+  }
+  pv.ab = ab; pv.by = by;
+}
+/* ---- piccolo aiuto scritto sopra ogni mano ---- */
+const handTips = controllers.map(() => {
+  const cv = document.createElement('canvas'); cv.width = 768; cv.height = 96; const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.02), new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthTest: false })); m.renderOrder = 10; m.visible = false; scene.add(m);
+  return { m, cv, tx, text: null };
+});
+function contextTip(c, side, isHand) {
+  if (isHand) return S.toolHand === c ? (c.userData.engaged ? 'Pizzica e tieni: avvita' : 'Porta la punta sulla vite') : c.userData.held ? 'Apri le dita per posare' : 'Pizzica (pollice + indice) per prendere';
+  if (S.toolHand === c) return c.userData.engaged ? 'Tieni il GRILLETTO o gira il polso' : 'Punta sulla vite · Impugnatura: posa';
+  const h = c.userData.held;
+  if (h?.kind === 'part') return h.p.rotN > 1 ? 'A / X: ruota · Lascia il tasto: posa' : 'Portalo sulla sagoma luminosa';
+  if (h?.kind === 'cable') return 'Porta lo spinotto sulla sagoma';
+  if (sim.active) return side === 'left' ? 'Levetta: muoviti' : 'Grilletto sul menu: avanti';
+  return side === 'left' ? 'Levetta: muoviti · Y: ricentra' : 'Grilletto: prendi · B: ricentra';
+}
+function updateHandTips() {
+  const hp = headPose().p;
+  controllers.forEach((c, i) => {
+    const t = handTips[i], src = c.userData.src; if (!src) { t.m.visible = false; return; }
+    const text = ((tut.active ? tut.tipFor(c, src.handedness) : contextTip(c, src.handedness, !!src.hand)) || '').trim();
+    if (text !== t.text) {
+      t.text = text; const d = t.cv.getContext('2d'); d.clearRect(0, 0, 768, 96);
+      let fz = 46; do { d.font = `700 ${fz}px system-ui`; fz -= 2; } while (d.measureText(text).width > 730 && fz > 24);
+      const w = d.measureText(text).width + 32; d.fillStyle = 'rgba(10,18,32,0.88)'; d.beginPath(); d.roundRect(384 - w / 2, 8, w, 80, 24); d.fill();
+      d.strokeStyle = '#ffc94c'; d.lineWidth = 3; d.stroke(); d.fillStyle = '#fff'; d.textAlign = 'center'; d.textBaseline = 'middle'; d.fillText(text, 384, 50); t.tx.needsUpdate = true;
+    }
+    t.m.visible = !!text;
+    const base = V(); (src.hand ? c : c.userData.grip).getWorldPosition(base);
+    t.m.position.copy(base).add(V(0, 0.085, 0)); t.m.lookAt(hp);
+  });
+}
+let lastRoll = null;
 function vrTick(dt) {
   buildVRMenu();
   let hov = null;
   controllers.forEach((c, i) => {
+    vrInput(c, i, dt);
+    if (tut.active) {
+      if (tut.holding(c)) { c.userData.line.visible = false; return; }
+      c.userData.line.visible = true; const r = tut.cast(c) || castFrom(c, true); c.userData.line.scale.z = r ? r.d : 1.5; if (r?.kind === 'button') hov = r.button; return;
+    }
     const h = c.userData.held;
-    const src = c.userData.src, gp = src?.gamepad;
-    // A/X o levetta: ruota il pezzo tenuto
-    if (gp) { const ax = gp.axes[2] ?? 0, btn = gp.buttons[4]?.pressed; const on = Math.abs(ax) > 0.7 || btn; if (on && !stickLatch[i] && h?.kind === 'part') rotateHeld(); stickLatch[i] = on; }
     if (h?.kind === 'part') { const p = holdPoint(c); moveHeld(p); c.userData.line.visible = false; return; }
     if (h?.kind === 'cable') { const p = holdPoint(c); const cb = h.cb; cb.headObj.position.copy(p.distanceTo(cb.plug()) < 0.03 ? cb.plug() : p); updateCable(cb); c.userData.line.visible = false; return; }
     if (S.toolHand === c) { vrScrewdriver(c, dt); c.userData.line.visible = false; return; }
@@ -699,12 +795,16 @@ function vrTick(dt) {
     const r = castFrom(c); c.userData.line.scale.z = r ? r.d : 1.5; if (r?.kind === 'button') hov = r.button;
   });
   menu.children.forEach(m => m.scale.setScalar(m === hov ? 1.08 : 1));
+  tut.tick(dt, controllers, clock.elapsedTime);
+  vrPanel.visible = !tut.active;
+  updateHandTips();
   paintVRPanel();
 }
 function vrScrewdriver(c, dt) {
   const d = parts.driver.obj; tmpM.identity().extractRotation(c.matrixWorld); cDir.set(0, 0, -1).applyMatrix4(tmpM); cPos.setFromMatrixPosition(c.matrixWorld);
   const tipW = cPos.clone().addScaledVector(cDir, 0.17), tipL = stage.worldToLocal(tipW.clone());
   let s = null, bd = 0.03; for (const x of screws) if (!x.done) { const dd = x.obj.position.distanceTo(tipL); if (dd < bd) { bd = dd; s = x; } }
+  if (s && !c.userData.engaged) haptic(c, 0.5, 60);
   c.userData.engaged = s;
   if (s) {
     d.position.copy(s.obj.position).addScaledVector(s.axis, 0.0036); d.quaternion.setFromUnitVectors(AX.y, s.axis);
@@ -712,7 +812,7 @@ function vrScrewdriver(c, dt) {
     const xr = V(1, 0, 0).applyMatrix4(tmpM); stage.worldToLocal(xr.add(stage.getWorldPosition(V()))); xr.sub(s.axis.clone().multiplyScalar(xr.dot(s.axis)));
     const ref = Math.abs(s.axis.y) < 0.9 ? AX.y : AX.x; const e1 = ref.clone().sub(s.axis.clone().multiplyScalar(ref.dot(s.axis))).normalize(), e2 = s.axis.clone().cross(e1);
     const ang = Math.atan2(xr.dot(e2), xr.dot(e1));
-    if (lastRoll !== null && lastRoll.s === s) { let da = ang - lastRoll.a; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; turnScrew(s, -da / (2 * Math.PI)); }
+    if (lastRoll !== null && lastRoll.s === s) { let da = ang - lastRoll.a; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; if (da < 0) turnScrew(s, -da / (2 * Math.PI)); }   // a cricchetto: tornare indietro col polso non svita
     lastRoll = { s, a: ang };
     if (c.userData.turning) turnScrew(s, dt * 1.2);
   } else {
@@ -728,15 +828,36 @@ async function enterVR() {
   catch (e) { setMsg('Non riesco ad avviare la realtà virtuale (' + (e.message || e.name) + '). Riprova con il pulsante "Entra in VR" in alto.', 'err'); }
 }
 $('#btnVR').onclick = enterVR; $('#vrGo').onclick = enterVR; $('#vrNo').onclick = () => { $('#vrBig').hidden = true; };
-let placed = false;
+/* ---- dove si mette il banco: davanti a dove guardi (montaggio o banco di prova) ---- */
+let placed = false, anchorName = 'main';
+function goTo(name) { anchorName = name; placed = false; if (isVR()) placeStage(); }
 function placeStage() {
-  const head = V(); renderer.xr.getCamera().getWorldPosition(head); if (head.y < 0.3) return false;
-  // il banco davanti all'utente: il bordo del banco a ~35 cm
-  stage.rotation.y = S.vrTurn; const off = V(0, 0, 0.62).applyAxisAngle(AX.y, S.vrTurn);
-  stage.position.set(head.x - off.x, 0, head.z - off.z); placed = true; return true;
+  const hp = headPose(); if (renderer.xr.isPresenting && hp.p.y < 0.3) return false;
+  const turn = anchorName === 'gym' ? 0 : S.vrTurn;
+  const A = anchorName === 'gym' ? tut.anchor.clone() : V(0, 0, 0.62).applyAxisAngle(AX.y, turn);   // dove stai tu, nelle coordinate del banco
+  const phi = hp.yaw + turn; const w = A.clone().applyAxisAngle(AX.y, phi);
+  stage.rotation.y = phi; stage.position.set(hp.p.x - w.x, S.vrH, hp.p.z - w.z);
+  // menu sotto le mani e pannello a sinistra, sempre dalla parte dove stai
+  const at = (x, y, z) => A.clone().add(V(x, 0, z).applyAxisAngle(AX.y, turn)).setY(y);
+  menu.position.copy(at(-0.05, TABLE + 0.17, -0.15)); menu.rotation.set(-0.9, turn, 0);
+  vrPanel.position.copy(at(-0.6, TABLE + 0.52, -0.92)); vrPanel.rotation.set(0, 0.5 + turn, 0);
+  placed = true; return true;
 }
-renderer.xr.addEventListener('sessionstart', () => { vrUI.visible = true; placed = false; menuKey = ''; drawVRPanel(); $('#ui').classList.add('vr'); });
-renderer.xr.addEventListener('sessionend', () => { vrUI.visible = false; stage.position.set(0, 0, 0); stage.rotation.y = 0; S.vrTurn = 0; $('#ui').classList.remove('vr'); flyTo('overview'); });
+const tut = createTutorial({ THREE, MD, M, stage, TABLE, vrButton, holdPoint, haptic, goTo, controllers,
+  onEnd: done => { setMsg(done ? 'Allenamento finito: adesso tocca al PC vero! Segui il pannello a sinistra.' : 'Allenamento chiuso. Puoi rifarlo quando vuoi dal pulsante «Allenamento» del menu.', 'ok'); drawVRPanel(); } });
+renderer.xr.addEventListener('sessionstart', () => {
+  vrUI.visible = true; placed = false; anchorName = 'main'; menuKey = ''; drawVRPanel(); $('#ui').classList.add('vr');
+  let seen = null; try { seen = localStorage.getItem('pcvr-tutorial'); } catch (e) { /* niente */ }
+  if (!seen) tut.start();
+});
+renderer.xr.addEventListener('sessionend', () => { if (tut.active) tut.stop(false, false); vrUI.visible = false; stage.position.set(0, 0, 0); stage.rotation.y = 0; S.vrTurn = 0; handTips.forEach(t => t.m.visible = false); $('#ui').classList.remove('vr'); flyTo('overview'); });
+// collaudo senza visore: la telecamera fa da testa e i controller si muovono a mano
+window.pcApp.fakeVR = on => {
+  S.fakeVR = on; vrUI.visible = on; controls.enabled = !on; $('#ui').classList.toggle('vr', on); placed = false; anchorName = 'main';
+  controllers.forEach((c, i) => { c.visible = on; c.userData.src = on ? { handedness: i ? 'right' : 'left', gamepad: { axes: [0, 0, 0, 0], buttons: [0, 1, 2, 3, 4, 5].map(() => ({ pressed: false })), hapticActuators: [] } } : null; });
+  if (!on) { if (tut.active) tut.stop(false, false); stage.position.set(0, 0, 0); stage.rotation.y = 0; handTips.forEach(t => t.m.visible = false); }
+};
+window.pcApp.vr = { controllers, press: vrPress, release: vrRelease, tut, headPose, menu, stage };
 
 /* ================= quiz ================= */
 let quiz = null;
@@ -757,14 +878,14 @@ function answer(j, b) {
 $('#quizClose').onclick = () => { $('#quiz').hidden = true; };
 
 /* ================= simulazione ================= */
-const sim = createSim({ THREE, stage, scene, parts, CABLES, CS, mobo, monitor, gpuObj, BMB, C, L, slotV, M, setLed, setMsg, renderUI, drawVRPanel, S, isVR: () => renderer.xr.isPresenting, flyTo });
+const sim = createSim({ THREE, stage, scene, parts, CABLES, CS, mobo, monitor, gpuObj, BMB, C, L, slotV, M, setLed, setMsg, renderUI, drawVRPanel, S, isVR, flyTo });
 
 /* ================= ciclo ================= */
 const clock = new THREE.Clock();
 const perf = window.pcPerf = { ms: 0, calls: 0, tris: 0 };
 function frame(forceDt) {
   const dt = forceDt ?? Math.min(clock.getDelta(), 0.05);
-  if (renderer.xr.isPresenting) { if (!placed) placeStage(); vrTick(dt); }
+  if (isVR()) { if (!placed) placeStage(); vrTick(dt); }
   else {
     if (fly) { fly.t = Math.min(1, fly.t + dt / 0.9); const e = fly.t < 0.5 ? 2 * fly.t * fly.t : 1 - Math.pow(-2 * fly.t + 2, 2) / 2; camera.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.t0, fly.t1, e); if (fly.t >= 1) fly = null; }
     controls.update(); holdTurn(dt);
