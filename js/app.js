@@ -427,7 +427,7 @@ $('#cardClose').onclick = () => { S.card = null; renderCard(); drawVRPanel(); };
 function hint() {
   const st = cur(); clearGhosts();
   if (st.type === 'place') for (const id of st.parts) { const p = parts[id]; if (p.slots) DIMM.filter(s => s.ok && !s.taken).forEach(s => showGhost(p, s.p, 0)); else if (p.state !== 'installed') showGhost(p, p.target, 0); }
-  if (st.type === 'standoff') CS.holes.forEach(h => { if (h.userData.ok && !h.userData.done) h.children[0].material.color.setHex(0x3ddc84); });
+  if (st.type === 'standoff') { S.help = true; CS.holes.forEach(h => { if (h.userData.ok && !h.userData.done) h.children[0].material.color.setHex(0x3ddc84); }); }
   if (st.type === 'covers') CS.covers.slice(1, 3).forEach(c => c.material = M.ghost);
   if (st.type === 'cable' || st.type === 'paste') enterStep();
   const tips = { cpu: 'Il triangolino della CPU va in basso a sinistra, come quello stampato sul socket.', ram: 'Slot A2 e B2: il 2° e il 4° partendo dalla CPU (quelli grigi). Tacca allineata al dentino.', standoff: 'I fori giusti sono quelli verdi: corrispondono ai 9 fori della scheda ATX.', screws: 'Prendi il cacciavite, poi tieni premuto sulla vite e gira in tondo in senso orario (o usa la rotellina).', cable: 'Trascina il connettore fino alla sagoma luminosa.', power: 'Il pulsante è sopra il case, in alto a destra.' };
@@ -599,7 +599,8 @@ function paintVRPanel() {
   let y = 70;
   ctx.fillStyle = '#4cc2ff'; ctx.font = '600 30px system-ui'; ctx.fillText($('#stepNum').textContent, 44, 50);
   ctx.fillStyle = '#fff'; ctx.font = '700 50px system-ui'; ctx.textBaseline = 'top'; ctx.fillText(title.replace(/^\d+\.\s*/, ''), 44, y); y += 70;
-  ctx.fillStyle = '#d6deea'; ctx.font = '400 34px system-ui'; for (const l of wrap(ctx, body, 940).slice(0, 7)) { ctx.fillText(l, 44, y); y += 42; }
+  ctx.fillStyle = '#d6deea'; ctx.font = '400 30px system-ui'; for (const l of wrap(ctx, body, 940).slice(0, 4)) { ctx.fillText(l, 44, y); y += 37; }
+  y += 8; for (const g of guideVRLines) { ctx.font = (g.now ? '700 ' : '400 ') + '31px system-ui'; ctx.fillStyle = g.now ? '#ffc94c' : '#9fb0c6'; const ls = wrap(ctx, (g.now ? '▶ ' : '•  ') + g.t, 930).slice(0, 2); for (const l of ls) { ctx.fillText(l, 44, y); y += 37; } }
   if (S.msg) { y += 10; ctx.fillStyle = { ok: '#3ddc84', err: '#ff6b6b', hint: '#ffc94c' }[S.msgTone] || '#9fdcff'; ctx.font = '600 32px system-ui'; for (const l of wrap(ctx, S.msg, 940).slice(0, 6)) { ctx.fillText(l, 44, y); y += 40; } }
   if (S.card && PARTS[S.card] && y < 520) { const d = PARTS[S.card]; y += 14; ctx.fillStyle = '#ffc94c'; ctx.font = '700 30px system-ui'; ctx.fillText(d.name, 44, y); y += 40; ctx.fillStyle = '#c7d1de'; ctx.font = '400 28px system-ui'; for (const l of wrap(ctx, S.cardTab === 'tech' ? d.tech : d.simple, 940).slice(0, Math.floor((680 - y) / 34))) { ctx.fillText(l, 44, y); y += 34; } }
   ctx.textBaseline = 'alphabetic'; panelTex.needsUpdate = true;
@@ -776,7 +777,7 @@ function vrRelease(c, btn) {
 function headPose() {
   const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
   const p = V(), q = new THREE.Quaternion(); cam.getWorldPosition(p); cam.getWorldQuaternion(q);
-  const f = V(0, 0, -1).applyQuaternion(q); return { p, yaw: Math.atan2(-f.x, -f.z) };
+  const f = V(0, 0, -1).applyQuaternion(q); return { p, f, yaw: Math.atan2(-f.x, -f.z) };
 }
 function moveUser(fwd, side) {   // metri in avanti e a destra rispetto a dove guardi
   const { yaw } = headPose(); const f = V(-Math.sin(yaw), 0, -Math.cos(yaw)), r = V(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -942,6 +943,97 @@ $('#quizClose').onclick = () => { $('#quiz').hidden = true; };
 /* ================= simulazione ================= */
 const sim = createSim({ THREE, stage, scene, parts, CABLES, CS, mobo, monitor, gpuObj, BMB, C, L, slotV, M, setLed, setMsg, renderUI, drawVRPanel, S, isVR, flyTo });
 
+
+/* ================= guida visiva: freccia gialla + mini-passi ================= */
+const guideMat = new THREE.MeshBasicMaterial({ color: 0xffc94c, depthTest: false, transparent: true });
+const guideEdge = new THREE.MeshBasicMaterial({ color: 0x1a1a1a, depthTest: false, transparent: true, opacity: 0.85 });
+const guideArrow = new THREE.Group(); stage.add(guideArrow); guideArrow.visible = false;
+{
+  const edge1 = new THREE.Mesh(new THREE.ConeGeometry(0.0145, 0.028, 20), guideEdge); edge1.rotation.x = Math.PI; edge1.position.y = 0.014;
+  const edge2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0058, 0.0058, 0.034, 12), guideEdge); edge2.position.y = 0.044;
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.024, 20), guideMat); cone.rotation.x = Math.PI; cone.position.y = 0.013;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.032, 12), guideMat); shaft.position.y = 0.043;
+  for (const [m, o] of [[edge1, 20], [edge2, 20], [cone, 21], [shaft, 21]]) { m.renderOrder = o; guideArrow.add(m); }
+}
+const pickBox = new THREE.BoxHelper(undefined, 0xffc94c); pickBox.material.depthTest = false; pickBox.material.transparent = true; pickBox.renderOrder = 19; pickBox.visible = false; scene.add(pickBox);
+S.guide = true;
+const wposL = o => stage.worldToLocal(o.getWorldPosition(V()));
+function partTop(p) { const b = new THREE.Box3().setFromObject(p.obj); const c = b.getCenter(V()); c.y = b.max.y; return stage.worldToLocal(c); }
+function leverTip() { return stage.worldToLocal(mobo.lever.localToWorld(V(0, 0.06, 0))); }
+const ORIENT = { cpu: 'il triangolino dorato della CPU va dalla stessa parte del triangolino sul socket', ram1: 'la tacca del modulo deve stare sul dentino dello slot', ram2: 'la tacca del modulo deve stare sul dentino dello slot', cfan: 'le frecce della ventola devono puntare verso il retro del case' };
+// tra più bersagli, quello più al centro di dove stai guardando
+let stickyPick = null;
+function mostVisible(list, posOf) {
+  if (stickyPick && list.includes(stickyPick)) return stickyPick;   // resta sullo stesso finché non è fatto
+  const h = headPose(); let best = null, bd = -2;
+  for (const x of list) { const w = stage.localToWorld(posOf(x).clone()); const d = w.sub(h.p).normalize().dot(h.f); if (d > bd) { bd = d; best = x; } }
+  return fly ? best : (stickyPick = best);   // mentre la telecamera si sposta non si fissa la scelta
+}
+function guideInfo() {
+  const st = cur(), vr = isVR();
+  const click = vr ? 'Punta il raggio e premi il grilletto' : 'Clicca';
+  const take = vr ? 'prendilo con il grilletto e tienilo premuto' : 'trascinalo tenendo premuto il tasto del mouse';
+  const G = (lines, at, target = null, box = null) => ({ lines, at, target, box });
+  switch (st.type) {
+    case 'info': return G(['Premi «Avanti» per iniziare', 'Se vuoi, prima clicca un pezzo sul banco per leggere cos\'è'], 0);
+    case 'standoff': { const next = mostVisible(CS.holes.filter(h => h.userData.ok && !h.userData.done), wposL);
+      return G([`${click} sul cerchio VERDE indicato dalla freccia: lì si avvita un distanziale`, `Distanziali messi: ${standoffs.length} di 9`, 'I cerchi grigi sono fori per schede di altre misure: lasciali vuoti'], 0, next && wposL(next)); }
+    case 'lever': return G([`${click} sulla leva di metallo accanto al socket (la indica la freccia)`, st.open ? 'La leva si alza e la piastra si apre da sola' : 'La leva si abbassa e blocca la CPU'], 0, leverTip());
+    case 'paste': { const p = parts.paste, held = S.held === p;
+      return G([`Prendi la siringa della pasta termica: ${take}`, 'Portala sopra il centro della CPU e lascia: esce una goccia'], held ? 1 : 0, held ? BMB(...L.socket, 0.01) : partTop(p), held ? null : p.obj); }
+    case 'place': {
+      const p = st.parts.map(id => parts[id]).find(q => q.state !== 'installed'); if (!p) return null;
+      const name = PARTS[p.info]?.name || 'il pezzo', held = S.held === p;
+      const lines = [`Prendi «${name}»: ${take}`];
+      if (p.rotN > 1) lines.push(`Controlla il verso: ${ORIENT[p.id] || 'deve essere girato come la sagoma'}. Se non va, premi «Ruota» (${vr ? 'tasto A o X' : 'tasto R'})`);
+      lines.push('Portalo sulla sagoma azzurra indicata dalla freccia e lascialo');
+      let at = held ? lines.length - 1 : 0; if (held && p.rotN > 1 && p.rot !== 0) at = 1;
+      let target = null;
+      if (held) { const t = p.slots ? (p.slots.find(sl => sl.ok && !sl.taken) || p.slots[1]).p : p.target; target = t.clone().add(p.center.clone().applyQuaternion(rotQ(p, 0))); }
+      return G(lines, at, held ? target : partTop(p), held ? null : p.obj);
+    }
+    case 'screws': {
+      const left = screws.filter(x => !x.done), next = mostVisible(left, x => x.obj.position), tot = screws.length, tool = !!S.tool;
+      return G([vr ? 'Prendi il cacciavite rosso sul banco (grilletto)' : 'Clicca «Prendi il cacciavite» (qui sotto) oppure il cacciavite rosso sul banco',
+        vr ? 'Porta la punta sulla vite indicata e tieni premuto il grilletto (o gira il polso)' : 'Tieni premuto sulla vite indicata e muovi il mouse in tondo, in senso orario (oppure gira la rotellina)',
+        `Viti strette: ${tot - left.length} di ${tot}`], tool ? 1 : 0, tool ? next && next.obj.position.clone() : partTop(parts.driver), tool ? null : parts.driver.obj);
+    }
+    case 'covers': { const k = CS.covers.slice(1, 3), next = k.find(c => !c.userData.gone);
+      return G([`${click} sulle 2 piastrine di metallo indicate, sul retro del case`, `Piastrine tolte: ${k.filter(c => c.userData.gone).length} di 2`], 0, next && wposL(next)); }
+    case 'cable': { const c = CABLES[st.cable];
+      const drag = (pointer?.dragging && pointer.hit?.kind === 'cable') || controllers.some(x => x.userData.held?.kind === 'cable');
+      return G([`Prendi lo spinotto alla fine del cavo: ${take}`, 'Portalo sulla presa luminosa indicata dalla freccia e lascialo'], drag ? 1 : 0, drag ? c.plug() : c.headObj.position.clone(), drag ? null : c.headObj); }
+    case 'power': return G([`${click} sul pulsante di accensione, sopra il case in alto a destra`], 0, wposL(CS.btn));
+    default: return null;
+  }
+}
+let guideKey = '', guideVRLines = [];
+function updateGuide(now) {
+  const g = sim.active ? null : guideInfo();
+  // lista dei mini-passi (pannello a sinistra e pannello VR)
+  const key = g ? g.lines.join('|') + g.at : '';
+  if (key !== guideKey) {
+    guideKey = key; const ol = $('#guide'); ol.innerHTML = '';
+    if (g) g.lines.forEach((t, i) => { const li = document.createElement('li'); li.textContent = t; if (i === g.at) li.className = 'now'; else if (i < g.at && !/:\s*\d+ di \d+$/.test(t)) li.className = 'done'; ol.appendChild(li); });
+    ol.hidden = !g; guideVRLines = g ? g.lines.map((t, i) => ({ t, now: i === g.at })) : []; drawVRPanel();
+  }
+  // freccia e riquadro
+  const show = S.guide && g && g.target;
+  guideArrow.visible = !!show; pickBox.visible = !!(S.guide && g && g.box);
+  if (show) {
+    // la freccia arriva dalla parte di chi guarda (e un po' dall'alto), con la punta sul bersaglio
+    const eye = stage.worldToLocal(headPose().p); const dir = eye.sub(g.target).normalize().add(V(0, 0.9, 0)).normalize();
+    guideArrow.quaternion.setFromUnitVectors(AX.y, dir);
+    guideArrow.position.copy(g.target).addScaledVector(dir, 0.004 + 0.008 * (1 + Math.sin(now * 5)));
+    guideArrow.scale.setScalar(Math.max(0.55, Math.min(3, stage.worldToLocal(headPose().p).distanceTo(g.target) * 2.2)));   // più grande se la guardi da lontano
+  }
+  if (pickBox.visible) { pickBox.setFromObject(g.box); }
+  guideMat.opacity = 0.75 + 0.25 * Math.sin(now * 5); pickBox.material.opacity = 0.5 + 0.5 * Math.sin(now * 5);
+  // fori: quelli giusti verdi quando la guida è accesa
+  if (cur().type === 'standoff' && !S.help) CS.holes.forEach(h => { if (!h.userData.done) h.children[0].material.color.setHex(S.guide && h.userData.ok ? 0x3ddc84 : 0x8a96a6); });
+}
+window.pcApp.guide = { arrow: guideArrow, info: () => guideInfo() };
+$('#btnGuide').onclick =() => { S.guide = !S.guide; $('#btnGuide').textContent = 'Guida: ' + (S.guide ? 'sì' : 'no'); };
 /* ================= ciclo ================= */
 const clock = new THREE.Clock();
 const perf = window.pcPerf = { ms: 0, calls: 0, tris: 0 };
@@ -971,6 +1063,7 @@ function frame(forceDt) {
   for (const c of Object.values(CABLES)) { const v = c.when(); if (v !== c.headObj.visible || (v && !c.curve)) updateCable(c); }
   if (S.tool && !renderer.xr.isPresenting && !pointer) { /* segue già il mouse */ }
   sim.tick(dt, clock.elapsedTime);
+  updateGuide(clock.elapsedTime);
   renderer.render(scene, camera);
   perf.calls = renderer.info.render.calls; perf.tris = renderer.info.render.triangles;
 }

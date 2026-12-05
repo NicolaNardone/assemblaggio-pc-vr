@@ -20,6 +20,11 @@
   #stepNum { color: var(--acc); font-weight: 700; font-size: 16px; text-transform: uppercase; letter-spacing: .04em; }
   #stepTitle { font-size: 29px; margin: 6px 0 10px; line-height: 1.15; }
   #stepBody { font-size: 19px; line-height: 1.45; color: #d6deea; margin: 0 0 12px; }
+  #guide { margin: 0 0 12px; padding: 0; list-style: none; counter-reset: g; }
+  #guide li { counter-increment: g; position: relative; padding: 8px 10px 8px 42px; margin-bottom: 6px; border-radius: 10px; font-size: 17px; line-height: 1.35; color: #9fb0c6; background: rgba(255,255,255,.04); }
+  #guide li::before { content: counter(g); position: absolute; left: 10px; top: 7px; width: 22px; height: 22px; border-radius: 50%; background: #34425a; color: #fff; font-weight: 700; font-size: 14px; text-align: center; line-height: 22px; }
+  #guide li.now { color: #fff; background: rgba(255,201,76,.16); outline: 2px solid #ffc94c; font-weight: 600; } #guide li.now::before { background: #ffc94c; color: #111; }
+  #guide li.done { text-decoration: line-through; opacity: .6; } #guide li.done::before { content: "✓"; background: #3ddc84; color: #111; }
   #msg { font-size: 18px; line-height: 1.4; padding: 12px 14px; border-radius: 12px; margin-bottom: 12px; background: rgba(76,194,255,.12); border-left: 6px solid var(--acc); }
   #msg.ok { background: rgba(61,220,132,.13); border-color: var(--ok); } #msg.err { background: rgba(255,107,107,.15); border-color: var(--err); } #msg.hint { background: rgba(255,201,76,.13); border-color: var(--hint); }
   .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
@@ -74,6 +79,7 @@
     <div id="stepNum"></div>
     <h2 id="stepTitle"></h2>
     <p id="stepBody"></p>
+    <ol id="guide" hidden></ol>
     <div id="msg" hidden></div>
     <div class="row">
       <button id="btnNext" class="primary">Avanti ▶</button>
@@ -85,6 +91,7 @@
       <button id="btnTool">Prendi il cacciavite</button>
       <button id="btnScrewMode"></button>
       <button id="btnAuto" title="Esegue questo passo al posto dello studente">Fai tu questo passo</button>
+      <button id="btnGuide" title="Freccia gialla e cerchi verdi: si possono spegnere per una verifica">Guida: sì</button>
     </div>
   </div>
   <div id="card" class="panel" hidden>
