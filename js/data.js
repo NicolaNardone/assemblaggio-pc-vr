@@ -135,7 +135,7 @@ export const PARTS = {
 // Testi della procedura guidata. Gli id coincidono con i passi in app.js.
 export const STEP_TEXT = {
   intro: ['Benvenuti in laboratorio!', "Davanti a te c'è un case vuoto e sul banco tutti i pezzi. Li monteremo uno alla volta: una FRECCIA GIALLA ti mostra sempre cosa prendere e dove metterlo, e la lista qui sotto ti dice cosa fare."],
-  standoff: ['1. I distanziali', "I distanziali sono piccole colonnine di ottone. Tengono la scheda madre sollevata dal metallo del case: così i contatti sotto la scheda non toccano il metallo (sarebbe un cortocircuito)."],
+  standoff: ['1. I distanziali', "I distanziali sono piccole colonnine di ottone. Tengono la scheda madre sollevata dal metallo del case: così i contatti sotto la scheda non toccano il metallo (sarebbe un cortocircuito). Come si mettono: clicca il foro verde che lampeggia sulla parete del case e il distanziale si avvita da solo. Sono 9."],
   mobo: ['2. La scheda madre nel case', "La scheda madre è la grande scheda dove si collegano tutti i pezzi. Si appoggia sui distanziali, con le prese (USB, rete, audio) verso il retro del case."],
   moboScrews: ['3. Viti della scheda madre', "Ora la fissiamo: una vite su ogni distanziale. Si stringono senza esagerare."],
   leverOpen: ['4. Apri il socket', "Il socket è la «presa» del processore. Per aprirlo si alza la leva di metallo che ha accanto: la piastra che tiene fermo il processore si solleva."],

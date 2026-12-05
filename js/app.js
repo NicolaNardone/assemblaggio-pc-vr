@@ -957,6 +957,42 @@ const guideArrow = new THREE.Group(); stage.add(guideArrow); guideArrow.visible 
 }
 const pickBox = new THREE.BoxHelper(undefined, 0xffc94c); pickBox.material.depthTest = false; pickBox.material.transparent = true; pickBox.renderOrder = 19; pickBox.visible = false; scene.add(pickBox);
 S.guide = true;
+// --- il pezzo su cui agire LAMPEGGIA: un "guscio" giallo sopra ogni sua superficie ---
+const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd23c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+const glowCache = new Map(); let glowOn = [];
+function glowOf(obj) {
+  if (!glowCache.has(obj)) {
+    const list = []; const meshes = []; obj.traverse(o => { if (o.isMesh && !o.userData.glow) meshes.push(o); });
+    for (const m of meshes) { const g = new THREE.Mesh(m.geometry, glowMat); g.userData.glow = true; g.raycast = () => {}; g.renderOrder = 5; g.visible = false; m.add(g); list.push(g); }
+    glowCache.set(obj, list);
+  }
+  return glowCache.get(obj);
+}
+function setBlink(objs) {
+  const want = new Set(); objs.filter(Boolean).forEach(o => glowOf(o).forEach(g => want.add(g)));
+  glowOn.forEach(g => { if (!want.has(g)) g.visible = false; }); want.forEach(g => g.visible = true); glowOn = [...want];
+}
+// --- distanziali: un distanziale "fantasma" vola dal vassoio al foro e si avvita, in ciclo ---
+const demoMat = new THREE.MeshStandardMaterial({ color: 0xffd23c, metalness: 0.6, roughness: 0.35, emissive: 0x6a4a00, transparent: true, opacity: 0.85 });
+const demoStandoff = standoffProto.clone(); demoStandoff.traverse(o => { if (o.isMesh) { o.material = demoMat; o.raycast = () => {}; } });
+demoStandoff.visible = false; demoStandoff.scale.setScalar(1.5); stage.add(demoStandoff);
+const TRAY = V(-0.27, TABLE + 0.012, 0.32);
+const UPQ = new THREE.Quaternion(), INQ = new THREE.Quaternion().setFromUnitVectors(AX.y, AX.z);
+function demoStandoffAt(hole, now) {
+  if (!hole) { demoStandoff.visible = false; return; }
+  // parte dal vassoio se è vicino, altrimenti da un punto davanti e di lato al foro (così si vede arrivare anche da vicino)
+  const base = C(V(hole.position.x, hole.position.y, -0.0968)), end = base.clone().addScaledVector(AX.z, 0.006), over = base.clone().addScaledVector(AX.z, 0.03);
+  const from = isVR() ? TRAY : base.clone().add(V(-0.07, 0.05, 0.07));
+  const T = 3.2, k = (now % T) / T; demoStandoff.visible = true; let spin = 0;
+  if (k < 0.12) { demoStandoff.position.copy(from); demoStandoff.quaternion.copy(UPQ); demoMat.opacity = 0.85 * k / 0.12; }
+  else if (k < 0.55) {   // vola ad arco dal vassoio a davanti al foro, girandosi
+    const t = (k - 0.12) / 0.43, e = t * t * (3 - 2 * t);
+    demoStandoff.position.lerpVectors(from, over, e).y += Math.sin(Math.PI * e) * (isVR() ? 0.12 : 0.02); demoStandoff.quaternion.slerpQuaternions(UPQ, INQ, e); demoMat.opacity = 0.85;
+  } else if (k < 0.85) {  // entra nel foro avvitandosi
+    const t = (k - 0.55) / 0.3; demoStandoff.position.lerpVectors(over, end, t); spin = t * Math.PI * 6;
+    demoStandoff.quaternion.copy(INQ).multiply(new THREE.Quaternion().setFromAxisAngle(AX.y, spin)); demoMat.opacity = 0.85;
+  } else { demoStandoff.position.copy(end); demoStandoff.quaternion.copy(INQ); demoMat.opacity = 0.85 * (1 - (k - 0.85) / 0.15); }
+}
 const wposL = o => stage.worldToLocal(o.getWorldPosition(V()));
 function partTop(p) { const b = new THREE.Box3().setFromObject(p.obj); const c = b.getCenter(V()); c.y = b.max.y; return stage.worldToLocal(c); }
 function leverTip() { return stage.worldToLocal(mobo.lever.localToWorld(V(0, 0.06, 0))); }
@@ -973,14 +1009,14 @@ function guideInfo() {
   const st = cur(), vr = isVR();
   const click = vr ? 'Punta il raggio e premi il grilletto' : 'Clicca';
   const take = vr ? 'prendilo con il grilletto e tienilo premuto' : 'trascinalo tenendo premuto il tasto del mouse';
-  const G = (lines, at, target = null, box = null) => ({ lines, at, target, box });
+  const G = (lines, at, target = null, box = null, blink = box) => ({ lines, at, target, box, blink });
   switch (st.type) {
     case 'info': return G(['Premi «Avanti» per iniziare', 'Se vuoi, prima clicca un pezzo sul banco per leggere cos\'è'], 0);
     case 'standoff': { const next = mostVisible(CS.holes.filter(h => h.userData.ok && !h.userData.done), wposL);
-      return G([`${click} sul cerchio VERDE indicato dalla freccia: lì si avvita un distanziale`, `Distanziali messi: ${standoffs.length} di 9`, 'I cerchi grigi sono fori per schede di altre misure: lasciali vuoti'], 0, next && wposL(next)); }
-    case 'lever': return G([`${click} sulla leva di metallo accanto al socket (la indica la freccia)`, st.open ? 'La leva si alza e la piastra si apre da sola' : 'La leva si abbassa e blocca la CPU'], 0, leverTip());
+      const g = G([`${click} sul foro VERDE che lampeggia (lo indica la freccia)`, `Guarda il distanziale dorato: ${vr ? 'parte dal vassoio sul banco' : 'arriva da sinistra'}, entra nel foro e si avvita. Col tuo clic succede lo stesso`, `Distanziali messi: ${standoffs.length} di 9`, 'I cerchi grigi sono fori per schede di altre misure: lasciali vuoti'], 0, next && wposL(next)); g.hole = next; return g; }
+    case 'lever': return G([`${click} sulla leva di metallo accanto al socket (la indica la freccia)`, st.open ? 'La leva si alza e la piastra si apre da sola' : 'La leva si abbassa e blocca la CPU'], 0, leverTip(), null, mobo.lever);
     case 'paste': { const p = parts.paste, held = S.held === p;
-      return G([`Prendi la siringa della pasta termica: ${take}`, 'Portala sopra il centro della CPU e lascia: esce una goccia'], held ? 1 : 0, held ? BMB(...L.socket, 0.01) : partTop(p), held ? null : p.obj); }
+      return G([`Prendi la siringa della pasta termica: ${take}`, 'Portala sopra il centro della CPU e lascia: esce una goccia'], held ? 1 : 0, held ? BMB(...L.socket, 0.01) : partTop(p), held ? null : p.obj, p.obj); }
     case 'place': {
       const p = st.parts.map(id => parts[id]).find(q => q.state !== 'installed'); if (!p) return null;
       const name = PARTS[p.info]?.name || 'il pezzo', held = S.held === p;
@@ -990,20 +1026,20 @@ function guideInfo() {
       let at = held ? lines.length - 1 : 0; if (held && p.rotN > 1 && p.rot !== 0) at = 1;
       let target = null;
       if (held) { const t = p.slots ? (p.slots.find(sl => sl.ok && !sl.taken) || p.slots[1]).p : p.target; target = t.clone().add(p.center.clone().applyQuaternion(rotQ(p, 0))); }
-      return G(lines, at, held ? target : partTop(p), held ? null : p.obj);
+      return G(lines, at, held ? target : partTop(p), held ? null : p.obj, p.obj);
     }
     case 'screws': {
       const left = screws.filter(x => !x.done), next = mostVisible(left, x => x.obj.position), tot = screws.length, tool = !!S.tool;
       return G([vr ? 'Prendi il cacciavite rosso sul banco (grilletto)' : 'Clicca «Prendi il cacciavite» (qui sotto) oppure il cacciavite rosso sul banco',
         vr ? 'Porta la punta sulla vite indicata e tieni premuto il grilletto (o gira il polso)' : 'Tieni premuto sulla vite indicata e muovi il mouse in tondo, in senso orario (oppure gira la rotellina)',
-        `Viti strette: ${tot - left.length} di ${tot}`], tool ? 1 : 0, tool ? next && next.obj.position.clone() : partTop(parts.driver), tool ? null : parts.driver.obj);
+        `Viti strette: ${tot - left.length} di ${tot}`], tool ? 1 : 0, tool ? next && next.obj.position.clone() : partTop(parts.driver), tool ? null : parts.driver.obj, tool ? next && next.obj : parts.driver.obj);
     }
     case 'covers': { const k = CS.covers.slice(1, 3), next = k.find(c => !c.userData.gone);
-      return G([`${click} sulle 2 piastrine di metallo indicate, sul retro del case`, `Piastrine tolte: ${k.filter(c => c.userData.gone).length} di 2`], 0, next && wposL(next)); }
+      return G([`${click} sulle 2 piastrine di metallo indicate, sul retro del case`, `Piastrine tolte: ${k.filter(c => c.userData.gone).length} di 2`], 0, next && wposL(next), null, next); }
     case 'cable': { const c = CABLES[st.cable];
       const drag = (pointer?.dragging && pointer.hit?.kind === 'cable') || controllers.some(x => x.userData.held?.kind === 'cable');
-      return G([`Prendi lo spinotto alla fine del cavo: ${take}`, 'Portalo sulla presa luminosa indicata dalla freccia e lascialo'], drag ? 1 : 0, drag ? c.plug() : c.headObj.position.clone(), drag ? null : c.headObj); }
-    case 'power': return G([`${click} sul pulsante di accensione, sopra il case in alto a destra`], 0, wposL(CS.btn));
+      return G([`Prendi lo spinotto alla fine del cavo: ${take}`, 'Portalo sulla presa luminosa indicata dalla freccia e lascialo'], drag ? 1 : 0, drag ? c.plug() : c.headObj.position.clone(), drag ? null : c.headObj, c.headObj); }
+    case 'power': return G([`${click} sul pulsante di accensione, sopra il case in alto a destra`], 0, wposL(CS.btn), null, CS.btn);
     default: return null;
   }
 }
@@ -1029,6 +1065,13 @@ function updateGuide(now) {
   }
   if (pickBox.visible) { pickBox.setFromObject(g.box); }
   guideMat.opacity = 0.75 + 0.25 * Math.sin(now * 5); pickBox.material.opacity = 0.5 + 0.5 * Math.sin(now * 5);
+  // lampeggio del pezzo da usare (acceso/spento ben visibile, circa 2 volte al secondo)
+  setBlink(S.guide && g && g.blink ? [g.blink] : []);
+  glowMat.opacity = 0.55 * Math.pow(0.5 + 0.5 * Math.sin(now * 7), 2);
+  // distanziali: il foro giusto pulsa più grande e un distanziale dimostrativo mostra cosa succede
+  const hole = S.guide && g && g.hole;
+  CS.holes.forEach(h => { const r = h.children[0]; if (r) r.scale.setScalar(h === hole ? 1.4 + 0.6 * (0.5 + 0.5 * Math.sin(now * 7)) : 1); });
+  demoStandoffAt(hole || null, now);
   // fori: quelli giusti verdi quando la guida è accesa
   if (cur().type === 'standoff' && !S.help) CS.holes.forEach(h => { if (!h.userData.done) h.children[0].material.color.setHex(S.guide && h.userData.ok ? 0x3ddc84 : 0x8a96a6); });
 }
